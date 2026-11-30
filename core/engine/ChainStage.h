@@ -25,6 +25,8 @@ public:
     virtual ~ChainStage() = default;
     virtual Sample Apply(Sample sample, float deltaTime) = 0;
     virtual void Reset() = 0;
+    // Mix 0: the stage's output is its input exactly, so the chain may skip it.
+    virtual bool dry() const = 0;
 };
 
 class DelayStage final : public ChainStage {
@@ -33,6 +35,7 @@ public:
         : delay_(sampleRate, kMaxDelaySeconds), params_(params) {}
     Sample Apply(Sample sample, float deltaTime) override { return delay_.Apply(params_, sample, deltaTime); }
     void Reset() override { delay_.Reset(); }
+    bool dry() const override { return !(params_.mix > 0.0f); }
 
 private:
     ivandaw::fx::Delay delay_;
@@ -44,6 +47,7 @@ public:
     ReverbStage(double sampleRate, const ivandaw::fx::ReverbParams& params) : reverb_(sampleRate), params_(params) {}
     Sample Apply(Sample sample, float deltaTime) override { return reverb_.Apply(params_, sample, deltaTime); }
     void Reset() override { reverb_.Reset(); }
+    bool dry() const override { return !(params_.mix > 0.0f); }
 
 private:
     ivandaw::fx::Reverb reverb_;
@@ -55,6 +59,7 @@ public:
     explicit FilterStage(const ivandaw::fx::FilterParams& params) : params_(params) {}
     Sample Apply(Sample sample, float deltaTime) override { return filter_.Apply(params_, sample, deltaTime); }
     void Reset() override { filter_.Reset(); }
+    bool dry() const override { return !(params_.mix > 0.0f); }
 
 private:
     ivandaw::fx::Filter filter_;
@@ -102,18 +107,44 @@ public:
 
     int order(int position) const { return order_[position]; }
 
+    // A stage at mix 0 is skipped: its output would be its input exactly. It is not fed meanwhile, so when its
+    // mix leaves 0 it is reset first and starts from silence (its mix glides up from 0: no click), instead of
+    // replaying a tail held from before it went dry.
     Sample Apply(Sample sample, float deltaTime) {
         for (int i = 0; i < kEffectCount; ++i) {
-            sample = stages_[order_[i]]->Apply(sample, deltaTime);
+            const int effect = order_[i];
+            ChainStage* stage = stages_[effect];
+            if (skipDry_ && stage->dry()) {
+                skipped_[effect] = true;
+                continue;
+            }
+            if (skipped_[effect]) {
+                skipped_[effect] = false;
+                stage->Reset();
+            }
+            sample = stage->Apply(sample, deltaTime);
         }
         return sample;
     }
 
     void Reset() {
-        for (ChainStage* stage : stages_) {
-            stage->Reset();
+        for (int i = 0; i < kEffectCount; ++i) {
+            stages_[i]->Reset();
+            skipped_[i] = false;
         }
     }
+
+    // Before the bus sleeps: the delay and the filter forget their glides (delay time, cutoff), so they wake on
+    // the current settings instead of sweeping from where they stopped. Their state is silent by then. The
+    // reverb holds no glide, and zeroing its tank would cost a spike for nothing.
+    void settle() {
+        delay_.Reset();
+        filter_.Reset();
+    }
+
+    // For tests: false runs every stage every frame, as before stages were skipped.
+    void setSkipDry(bool skip) { skipDry_ = skip; }
+    bool skipped(int effect) const { return skipped_[effect]; }
 
 private:
     DelayStage delay_;
@@ -121,6 +152,8 @@ private:
     FilterStage filter_;
     ChainStage* stages_[kEffectCount] = {};
     std::uint8_t order_[kEffectCount] = {};
+    bool skipped_[kEffectCount] = {};
+    bool skipDry_ = true;
 };
 
 } // namespace ap

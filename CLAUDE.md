@@ -48,6 +48,8 @@ cmake --build build/web --target axolotl-pad
 pnpm install
 pnpm --filter @axolotl-pad/web build:daw
 pnpm --filter @axolotl-pad/web dev      # dev page on http://localhost:5199 (5173 is ivan-daw): keyboard A–K, Z/X octave, Play/Stop, meter, preset panel
+# audio-thread cost: times build/web/axolotl-pad.wasm in Node (AllInstruments settings); several --wasm = before/after columns
+node scripts/bench.mjs [--wasm a.wasm --wasm b.wasm] [--render out.f32] [--compare a.f32 b.f32]
 # JUCE plugin (macOS / Windows; -DAP_PLUGIN=OFF skips it). Artefacts: build/vst/AxolotlPad_artefacts/Release/
 cmake --build build/vst --target ap_plugin_tests AxolotlPad_Standalone AxolotlPad_VST3   # + AxolotlPad_AU on macOS
 # This Windows machine: 8 GB RAM, so build with -- -m:1 -p:CL_MPCount=2 (else the compiler runs out of heap)

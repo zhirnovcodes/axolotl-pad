@@ -114,13 +114,17 @@ target_link_libraries(ap_engine PUBLIC ivandaw::engine_core)
 ap_core_flags(ap_engine)
 
 if(EMSCRIPTEN)
+    # WebAssembly SIMD: every browser that runs AudioWorklets has it. No fast-math, so results stay bit-exact.
+    target_compile_options(ap_engine PRIVATE -msimd128)
+    target_compile_options(ivandaw_engine_core PRIVATE -msimd128)
+
     # Standalone module for the AudioWorklet: instantiated directly, no Emscripten JS glue.
     add_executable(axolotl-pad hosts/web/boundary/api.cpp)
     target_link_libraries(axolotl-pad PRIVATE ap_engine)
     ap_core_flags(axolotl-pad)
     set_target_properties(axolotl-pad PROPERTIES SUFFIX ".wasm")
     target_link_options(axolotl-pad PRIVATE
-        -O2
+        -O3
         --no-entry
         -sSTANDALONE_WASM
         -sALLOW_MEMORY_GROWTH

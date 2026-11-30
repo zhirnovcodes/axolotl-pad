@@ -64,6 +64,8 @@ public:
     static constexpr int kControlFrames = 32; // LFOs and parameters are resolved every 32 frames
     static constexpr int kMaxEvents = 256;
     static constexpr float kMasterGain = 0.6f;
+    static constexpr float kGlideSnap = 1.0e-6f;         // a glide this close to its target lands on it
+    static constexpr float kSleepMarginSeconds = 0.25f; // quiet time before a bus sleeps, on top of the delay time
 
     // Allocates every delay line and reverb tank. Never construct on the audio thread.
     Engine(double sampleRate, std::uint32_t seed);
@@ -94,6 +96,12 @@ public:
     double tailSeconds() const;
 
     int activeVoices() const;
+
+    // Saving work (default on): an effect at mix 0 is skipped, a bus with no input and a silent tail sleeps.
+    // Tests turn it off to compare against every stage running every frame.
+    void setSaving(bool on);
+    bool asleep(int osc) const;
+    bool skipped(int osc, int effect) const;
     double beat() const { return beat_; }
 
 private:
