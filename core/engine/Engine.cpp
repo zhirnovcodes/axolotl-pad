@@ -305,10 +305,16 @@ void Engine::controlTick() {
 
     // 3. Floats glide toward their target (20 ms) so knob and LFO moves never zipper.
     //    Delay time picks a division; the delay glides between divisions itself.
+    //    Within 1e-6 of the target a glide lands on it, so a mix turned to 0 reaches exactly 0 (an exponential
+    //    glide alone never does) and the chain can skip that effect.
     for (int i = 0; i < param::count; ++i) {
         const bool glide = smoothedReady_ && kParams[i].kind == ParamKind::Float && i != param::delayTime1 &&
                            i != param::delayTime2;
-        smoothed_[i] = glide ? smoothed_[i] + (effective_[i] - smoothed_[i]) * smoothK_ : effective_[i];
+        float next = glide ? smoothed_[i] + (effective_[i] - smoothed_[i]) * smoothK_ : effective_[i];
+        if (std::fabs(effective_[i] - next) < kGlideSnap) {
+            next = effective_[i];
+        }
+        smoothed_[i] = next;
     }
     smoothedReady_ = true;
 
@@ -359,6 +365,10 @@ void Engine::controlTick() {
         bus.fx.delay.delayTime = delaySeconds(value(p.delayTime), bpm_);
         bus.fx.delay.feedback = invLerp(0.0f, 1.0f, delayDw);
         bus.fx.delay.mix = delayDw;
+
+        // The bus may sleep after this long with no input and a quiet output: longer than one echo.
+        const float sleepSeconds = kSleepMarginSeconds + (bus.fx.delay.mix > 0.0f ? bus.fx.delay.delayTime : 0.0f);
+        bus.setSleepFrames(static_cast<int>(sleepSeconds * static_cast<float>(sampleRate_)));
 
         bus.unison.type = ivandaw::fx::UnisonType::Detune;
         bus.unison.voices = unisonVoices;
@@ -488,6 +498,20 @@ double Engine::tailSeconds() const {
         tail = std::max(tail, static_cast<double>(release_[osc]) + std::max(reverb, delay));
     }
     return tail;
+}
+
+void Engine::setSaving(bool on) {
+    for (OscBus* bus : buses_) {
+        bus->setSaving(on);
+    }
+}
+
+bool Engine::asleep(int osc) const {
+    return osc >= 0 && osc < kOscs && buses_[osc]->asleep();
+}
+
+bool Engine::skipped(int osc, int effect) const {
+    return osc >= 0 && osc < kOscs && effect >= 0 && effect < kEffectCount && buses_[osc]->chain().skipped(effect);
 }
 
 int Engine::activeVoices() const {

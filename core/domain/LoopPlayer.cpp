@@ -32,9 +32,15 @@ void LoopPlayer::stop() {
 }
 
 float LoopPlayer::gain(const Head& head) const {
+    // Outside both fades (most of every pass) the gain is 1: no division, no sin. Exact: a >= b means a / b >= 1.
+    const double fromStart = head.pos - loopStart_;
+    const double toEnd = loopEnd_ - head.pos;
+    if (fromStart >= head.fadeIn && toEnd >= fade_) {
+        return 1.0f;
+    }
     // sin of a 0..1 ramp: the fade-in at loopStart and the fade-out at loopEnd sum to equal power.
-    const double in = (head.pos - loopStart_) / head.fadeIn;
-    const double out = (loopEnd_ - head.pos) / fade_;
+    const double in = fromStart / head.fadeIn;
+    const double out = toEnd / fade_;
     const double x = std::clamp(std::min(in, out), 0.0, 1.0);
     return static_cast<float>(std::sin(x * 1.57079632679489661923));
 }
